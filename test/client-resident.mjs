@@ -72,6 +72,19 @@ test('a Windows window with a connected WSL host still gives a Linux session tha
   assert.equal(service.catalog, shippedCatalog, 'and the shared catalog is restored after it');
 });
 
+test('Windows local sessions retain their native catalog with WSL and SSH connected', async () => {
+  const { service, calls, shippedCatalog, requests } = await pickerFixture({
+    resident: false, cwd: 'F:/proj/example',
+    distros: [{ name: 'Ubuntu', state: 'connected', kind: 'wsl' }, { name: 'ssh:dev', state: 'connected', kind: 'ssh' }],
+  });
+  service.directoryFor('s1');
+  service.directoryFor('s1');
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((call) => call.catalog === shippedCatalog));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!requests.some((path) => path.endsWith('/model-catalog')));
+});
+
 for (const cwd of ['/Users/me/project', '/tmp/shared']) {
   test(`macOS keeps local model catalog for ${cwd} with one SSH connection`, async () => {
     const { service, calls, shippedCatalog, requests } = await pickerFixture({
