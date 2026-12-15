@@ -33,7 +33,7 @@ import { RouteForwarder } from './lib/bridge/routes.js';
 import { loadBridgeCache, writeBridgeCache } from './lib/bridge/cache.js';
 import { comparePlugins } from './lib/plugins.js';
 import { PluginInstalls } from './lib/installs.js';
-import { createModelService } from './lib/models.js';
+import { createModelService, remoteModelCatalog } from './lib/models.js';
 import { createModelPluginService } from './lib/model-plugins.js';
 import { PluginSyncRuns } from './lib/plugin-sync.js';
 import { inspectGitSource } from './lib/git-source.js';
@@ -256,9 +256,11 @@ export default class WslRemoteService extends Service {
       ctx.on?.(event, (value) => this.installs.observe({ distro: null, event, value }));
     }
     this.callModelHost = async (host, endpoint, args) => {
+        if (endpoint === 'session/modelCatalog') endpoint = 'models/catalog';
         if (host !== null) {
           await this.known(host);
           const client = await this.bridge.client(host);
+          if (endpoint === 'models/catalog') return remoteModelCatalog(client);
           return client.call(endpoint, { args });
         }
         // Exact Fetch routes are admitted as owner by Connection. They do not
@@ -272,13 +274,14 @@ export default class WslRemoteService extends Service {
           'credentials/describe': ['credentialsController', 'describe', [args.refs]],
           'credentials/set': ['credentialsController', 'set', [args.ref, args.value]],
           'credentials/unset': ['credentialsController', 'unset', [args.ref]],
-          'session/modelCatalog': ['sessionController', 'modelCatalog', []],
+          'models/catalog': ['modelController', 'catalog', []],
           'pluginManager/listBundles': ['pluginManager', 'listBundles', []],
           'pluginManager/installBundle': ['pluginManager', 'installBundle', [args.spec, args.options]],
           'pluginManager/cancelInstall': ['pluginManager', 'cancelInstall', [args.requestId]],
           'pluginManager/setBundleEnabled': ['pluginManager', 'setBundleEnabled', [args.name, args.enabled]],
         };
-        const method = methods[endpoint];
+        const method = endpoint === 'models/catalog' && !ctx.get('modelController')
+          ? ['sessionController', 'modelCatalog', []] : methods[endpoint];
         if (!method) throw new Error('Unsupported model operation');
         const [serviceName, name, parameters] = method;
         const service = ctx.get(serviceName);

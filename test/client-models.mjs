@@ -97,12 +97,13 @@ test('Models tabs keep native Windows props and bind every WSL editor operation 
     assert.equal(remote.props.renderSlot('settings.models.provider-card', {}, { fallback: 'generic-editor' }), 'generic-editor');
     await remote.props.controller.remote.llm.listProviders();
     await remote.props.controller.remote.session.modelCatalog();
+    await remote.props.controller.remote.models.catalog();
     await remote.props.operations.storeCredential('MY_KEY', 'new-value');
     await remote.props.operations.removeCredential('MY_KEY');
     await remote.props.operations.discoverModels('llm-pi-ai', { provider: 'custom' });
     await remote.props.operations.writeSettings('llm-pi-ai', [{ op: 'set', path: ['providers', 'custom', 'baseURL'], value: 'https://example.test' }], 7);
     const calls = f.requests.filter((request) => request.path.endsWith('/models/rpc'));
-    assert.ok(calls.length >= 6);
+    assert.deepEqual(calls.filter(({ payload }) => /catalog/i.test(payload.endpoint)).map(({ payload }) => payload.endpoint), ['session/modelCatalog', 'models/catalog']);
     assert.ok(calls.every(({ payload }) => payload.distro === 'Ubuntu'));
     assert.deepEqual(calls.find(({ payload }) => payload.endpoint === 'credentials/set').payload.args, { ref: 'MY_KEY', value: 'new-value' });
     assert.equal(calls.find(({ payload }) => payload.endpoint === 'settings/mutate').payload.args.expectedRevision, 7);

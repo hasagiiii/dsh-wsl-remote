@@ -57,6 +57,7 @@ const localCases = [
   ['credentials/set', 'credentialsController', 'set', { ref: 'DEMO_API_KEY', value: 'test-only' }, ['DEMO_API_KEY', 'test-only']],
   ['credentials/unset', 'credentialsController', 'unset', { ref: 'DEMO_API_KEY' }, ['DEMO_API_KEY']],
   ['session/modelCatalog', 'sessionController', 'modelCatalog', {}, []],
+  ['models/catalog', 'modelController', 'catalog', {}, []],
 ];
 for (const [endpoint, name, method, args, expected] of localCases) {
   hostServices[name] ??= {};
@@ -79,6 +80,27 @@ assert.equal(rpc.status, 200);
 assert.deepEqual(await rpc.json(), { ok: true, value: [] });
 assert.deepEqual(remoteCalls[0], { host: 'Fixture-Ubuntu', endpoint: 'credentials/describe', payload: { args: { refs: ['DEMO_API_KEY'] } } });
 assert.equal((await post('models/rpc', { distro: 'Fixture-Ubuntu', endpoint: 'credentials/read', args: {} })).status, 400);
+assert.equal((await post('models/rpc', { distro: 'Fixture-Ubuntu', endpoint: 'models/catalog', args: { unexpected: 1 } })).status, 400);
+const catalogCalls = [];
+const catalog = { groups: [] };
+let catalogError;
+const originalClient = service.bridge.client;
+service.bridge.client = async () => ({ call: async (endpoint, payload, signal) => {
+  assert.deepEqual(payload, { args: {} });
+  catalogCalls.push([endpoint, signal]);
+  if (endpoint === 'models/catalog' && catalogError) return { ok: false, error: catalogError };
+  return { ok: true, value: catalog };
+} });
+assert.deepEqual(await service.models.rpc('Fixture-Ubuntu', 'session/modelCatalog', {}), { ok: true, value: catalog });
+assert.deepEqual(catalogCalls.splice(0), [['models/catalog', undefined]]);
+catalogError = { code: 'gateway/invocation-unavailable', message: 'no active Remote method exports this endpoint' };
+const signal = new AbortController().signal;
+assert.deepEqual(await service.bridge.modelCatalog('Fixture-Ubuntu', signal), catalog);
+assert.deepEqual(catalogCalls.splice(0), [['models/catalog', signal], ['session/modelCatalog', signal]]);
+catalogError = { code: 'models/provider-unavailable', message: 'fixture failure' };
+assert.deepEqual(await service.models.rpc('Fixture-Ubuntu', 'models/catalog', {}), { ok: false, error: catalogError });
+assert.deepEqual(catalogCalls, [['models/catalog', undefined]]);
+service.bridge.client = originalClient;
 hostServices.llm.listProviders = hostServices.llm.listConfigurableProviders = async () => [];
 hostServices.settingsController.describe = async () => ({ writable: true, namespaces: [] });
 const preview = await (await post('models/preview', { distro: 'Fixture-Ubuntu', direction: 'windows-to-wsl' })).json();

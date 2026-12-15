@@ -752,6 +752,7 @@ window.__ModuleLoader__.load({
               listProviders: () => invoke('llm/listProviders', {}),
               listConfigurableProviders: () => invoke('llm/listConfigurableProviders', {}),
             },
+            models: { catalog: () => invoke('models/catalog', {}) },
             session: { modelCatalog: () => invoke('session/modelCatalog', {}) },
             credentials: { describe: (refs) => invoke('credentials/describe', { refs }) },
           };
@@ -1095,7 +1096,7 @@ window.__ModuleLoader__.load({
       };
 
       // ---- Model picker: a WSL session offers its own dsh's models. ----
-      // The shipped picker loads one catalog per window (`session/modelCatalog`
+      // The shipped picker loads one catalog per window (`models/catalog`
       // names no session), which is the Windows one. For a WSL session the
       // per-session directory is built on that distribution's catalog instead,
       // so it lists, defaults to and validates against what the WSL dsh routes.
