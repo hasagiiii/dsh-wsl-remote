@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
         'shared': '共享登录',
         'separate': '独立登录',
         'attached': '已连接到正在运行的 dsh',
-        'upgrade.available': '当前使用旧版模型目录接口。需要升级 WSL 中的 dsh 才能使用新接口。',
+        'upgrade.available': '升级后可使用新版模型目录接口。',
         'upgrade.button': '升级 dsh',
         'upgrade.confirm': '在 {distro} 中通过 npm 全局升级 dsh 至 {target}？安装后将自动重连，可能中断正在运行的任务。',
         'upgrade.confirmAttached': '在 {distro} 中通过 npm 全局升级 dsh 至 {target}？安装后需要手动重启独立运行的 dsh。',
@@ -335,7 +335,7 @@ window.__ModuleLoader__.load({
         'shared': 'shared sign-in',
         'separate': 'separate sign-in',
         'attached': 'joined its running dsh',
-        'upgrade.available': 'Using the legacy model catalog. Upgrade dsh in WSL to use the new API.',
+        'upgrade.available': 'Upgrade to use the new model catalog API.',
         'upgrade.button': 'Upgrade dsh',
         'upgrade.confirm': 'Upgrade dsh globally to {target} via npm in {distro}? Reconnecting automatically may interrupt running tasks.',
         'upgrade.confirmAttached': 'Upgrade dsh globally to {target} via npm in {distro}? You will need to restart the independently running dsh manually.',
@@ -590,6 +590,25 @@ window.__ModuleLoader__.load({
       .lwr-copy{height:22px;padding:0 8px;font-size:11px}
       .lwr-host-wrap{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
       .lwr-host-wrap>.lwr-host{border:none;background:transparent}
+      .lwr-host-wrap[data-upgrade]{container:lwr-card / inline-size}
+      .lwr-host-wrap[data-upgrade]>.lwr-host{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:10px;overflow-wrap:anywhere}
+      .lwr-host-wrap[data-upgrade] .lwr-name{font-weight:600}
+      .lwr-host-wrap[data-upgrade] .lwr-actions{flex-wrap:wrap;max-width:100%}
+      .lwr-host-wrap[data-upgrade]>.lwr-note{margin:0 14px 12px}
+      .lwr-upgrade{--accent:var(--dsw-alias-brand-primary);display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin:0 12px 12px;padding:12px;border-radius:9px;border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);background:color-mix(in srgb,var(--accent) 8%,transparent);color:var(--dsw-alias-label-primary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+      .lwr-upgrade[data-state=done]{--accent:var(--dsw-alias-state-success-primary)}
+      .lwr-upgrade:is([data-state=manual],[data-state=restart]){--accent:var(--dsw-alias-state-warn-primary)}
+      .lwr-upgrade-copy{flex:1;min-width:0}
+      .lwr-upgrade-versions{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;font-size:14px;line-height:20px;font-variant-numeric:tabular-nums}
+      .lwr-upgrade-versions strong{color:color-mix(in srgb,var(--accent) 72%,var(--dsw-alias-label-primary));font-weight:600}
+      .lwr-upgrade-action{display:inline-flex;justify-content:center;align-items:center;gap:6px;height:36px;padding:0 16px;font-size:13px;font-weight:600}
+      @container lwr-card (max-width:590px){.lwr-host-wrap[data-upgrade] .lwr-actions{grid-column:1/-1}}
+      @container lwr-card (max-width:430px){.lwr-upgrade-action{width:100%}}
+      .lwr-upgrade-action:enabled:hover{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+      .lwr-upgrade-action:enabled:active{filter:brightness(.92)}
+      .lwr-upgrade-progress{width:13px;height:13px;border:2px solid var(--accent);border-right-color:transparent;border-radius:50%}
+      @media (prefers-reduced-motion:no-preference){.lwr-upgrade-progress{animation:lwr-spin .9s linear infinite}}
+      @keyframes lwr-spin{to{transform:rotate(360deg)}}
       .lwr-plugins{margin:0 12px 12px;padding-top:10px;border-top:.5px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:6px}
       .lwr-plugin{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:30px}
       .lwr-plugin-name{font-size:13px;color:var(--dsw-alias-label-primary);white-space:nowrap}
@@ -2161,10 +2180,30 @@ window.__ModuleLoader__.load({
             h('div', null, h('button', { type: 'button', className: 'lwr-button', onClick: () => openUrl(host.name, false).catch(() => {}) }, tr('plugins.openUi'))));
         }
 
+        function UpgradePanel({ upgrade, current, busy, onUpgrade }) {
+          const tr = useT();
+          const { state, target } = upgrade;
+          const available = state === 'available';
+          return h('div', { className: 'lwr-upgrade', 'data-state': state },
+            state === 'installing' && h('span', { className: 'lwr-upgrade-progress', 'aria-hidden': true }),
+            h('div', { className: 'lwr-upgrade-copy', role: 'status' },
+              available && h('div', { className: 'lwr-upgrade-versions' },
+                h('span', null, 'dsh ', current),
+                h('strong', null, '→\u00a0', target)),
+              h('div', { className: available ? 'lwr-note' : undefined }, tr(`upgrade.${state}`, { target }))),
+            available && h('button', { type: 'button', className: 'lwr-button lwr-upgrade-action', 'data-primary': '', disabled: busy, onClick: onUpgrade },
+              h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+                h('path', { d: 'M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4' })),
+              tr('upgrade.button')));
+        }
+
         function Host({ host, onResult }) {
           const tr = useT();
           const [working, setBusy] = React.useState(false);
-          const upgrade = !isSsh(host.name) && host.dshUpgrade;
+          const connected = host.state === 'connected';
+          const ssh = isSsh(host.name);
+          const upgrade = !ssh && (connected || host.dshUpgrade?.state === 'installing') && host.dshUpgrade;
+          const available = upgrade?.state === 'available';
           const busy = working || upgrade?.state === 'installing';
           const [failure, setFailure] = React.useState(undefined);
           const run = async (action) => {
@@ -2179,9 +2218,7 @@ window.__ModuleLoader__.load({
             }
           };
           const post = (path) => run(async () => onResult(await call(`api/local-wsl-remote/${path}`, { method: 'POST', body: JSON.stringify({ distro: host.name }) })));
-          const connected = host.state === 'connected';
           const connecting = host.state === 'connecting';
-          const ssh = isSsh(host.name);
           const upgradeDsh = () => {
             if (!window.confirm(tr(host.attached ? 'upgrade.confirmAttached' : 'upgrade.confirm', { distro: host.name, target: upgrade.target }))) return;
             return run(async () => {
@@ -2197,12 +2234,12 @@ window.__ModuleLoader__.load({
             if (window.confirm(tr('ssh.removeConfirm', { dest: destOf(host.name) }))) post('ssh/remove');
           };
           const details = [];
-          if (host.dsh) details.push(tr('version', { version: host.dsh }));
+          if (host.dsh && !available) details.push(tr('version', { version: host.dsh }));
           // Joined a dsh that runs on its own there (this plugin installed in it) rather than one started for this window.
           if (connected && host.attached) details.push(tr('attached'));
           if (connected && host.shareLogin !== undefined) details.push(tr(host.shareLogin ? 'shared' : 'separate'));
           if (connected && host.profile && !host.attached) details.push(`profile ${host.profile}`);
-          return h('div', { className: 'lwr-host-wrap' }, h('div', { className: 'lwr-host' },
+          return h('div', { className: 'lwr-host-wrap', 'data-upgrade': upgrade?.state }, h('div', { className: 'lwr-host' },
             h('span', { className: 'lwr-dot', 'data-state': host.state, 'aria-hidden': true }),
             h('div', { className: 'lwr-text' },
               h('div', { className: 'lwr-name' }, hostTitle(host.name),
@@ -2210,18 +2247,18 @@ window.__ModuleLoader__.load({
                 host.isDefault && h('span', { className: 'lwr-badge' }, tr('default'))),
               h('div', { className: 'lwr-note' }, [tr(`state.${host.state}`), ...details].join(' · ')),
               host.requirement && h(Requirement, { host }),
-              upgrade && h('div', { className: 'lwr-note', role: 'status' }, tr(`upgrade.${upgrade.state}`, { target: upgrade.target }),
-                connected && upgrade.state === 'available' && h('button', { type: 'button', className: 'lwr-button', style: { marginInlineStart: 6 }, disabled: busy, onClick: upgradeDsh }, tr('upgrade.button'))),
               host.state === 'error' && host.error && !host.requirement && h('div', { className: 'lwr-alert', role: 'alert' }, host.error),
               host.state === 'error' && host.hint && h('div', { className: 'lwr-note' }, tr(`ssh.hint.${host.hint}`, { dest: destOf(host.name) })),
-              host.launcher && h(Launcher, { launcher: host.launcher }),
+              !upgrade && host.launcher && h(Launcher, { launcher: host.launcher }),
               failure && h('div', { className: 'lwr-alert', role: 'alert' }, failure)),
             h('div', { className: 'lwr-actions' },
-              connected && h('button', { type: 'button', className: 'lwr-button', 'data-primary': '', disabled: busy, onClick: () => run(() => openUrl(host.name, false)) }, tr('open')),
+              connected && h('button', { type: 'button', className: 'lwr-button', 'data-primary': available ? undefined : '', disabled: busy, onClick: () => run(() => openUrl(host.name, false)) }, tr('open')),
               connected && h('button', { type: 'button', className: 'lwr-button', disabled: busy, onClick: () => run(() => openUrl(host.name, true)) }, tr('openExternal')),
               (connected || connecting) && h('button', { type: 'button', className: 'lwr-button', disabled: busy, onClick: () => post('disconnect') }, tr('disconnect')),
               !connected && !connecting && h('button', { type: 'button', className: 'lwr-button', 'data-primary': '', disabled: busy, onClick: () => post('connect') }, tr(host.state === 'error' ? 'retry' : 'connect')),
-              ssh && !connecting && h('button', { type: 'button', className: 'lwr-button', disabled: busy, onClick: remove }, tr('ssh.remove')))));
+              ssh && !connecting && h('button', { type: 'button', className: 'lwr-button', disabled: busy, onClick: remove }, tr('ssh.remove')))),
+            upgrade && h(UpgradePanel, { upgrade, current: host.dsh, busy, onUpgrade: upgradeDsh }),
+            upgrade && host.launcher && h(Launcher, { launcher: host.launcher }));
         }
 
         /** SSH hosts: added by destination, then listed with the WSL distributions and used the same way. */

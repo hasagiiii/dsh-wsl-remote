@@ -145,20 +145,45 @@ test('WSL catalog upgrade asks for confirmation and targets just that distro', a
   let consent = false;
   const dshUpgrade = { state: 'available', target: '0.3.0-rc.4' };
   const f = load((path) => path.endsWith('/upgrade-dsh') ? status : {
-    ...status, distros: status.distros.map((host) => ({ ...host, state: 'connected', dshUpgrade })),
+    ...status, distros: status.distros.map((host) => ({ ...host, state: 'connected', dsh: '0.2.2-rc.1', dshUpgrade })),
   }, { confirm: () => consent });
   const render = () => f.render(f.React.createElement(f.registered.get('local-wsl-remote-connections'), {}));
   await render();
   await f.flush();
   const tree = await render();
   assert.equal(f.text(tree).split('upgrade.button').length, 2);
-  const click = f.button(tree, 'upgrade.button').props.onClick;
+  const [wsl, ssh] = f.all(tree).filter((n) => n.props.className === 'lwr-host-wrap');
+  const panel = wsl.props.children.find((child) => child?.props?.className === 'lwr-upgrade');
+  assert.ok(panel, 'upgrade gets a full row outside the host details');
+  assert.match(f.text(panel), /0\.2\.2-rc\.1\s+→\s+0\.3\.0-rc\.4/);
+  assert.equal(f.button(wsl, 'open').props['data-primary'], undefined);
+  assert.equal(f.button(ssh, 'open').props['data-primary'], '');
+  const action = f.button(panel, 'upgrade.button');
+  assert.equal(action.props['data-primary'], '');
+  const click = action.props.onClick;
   await click();
   assert.equal(f.requests.filter((r) => r.payload).length, 0);
   consent = true;
   await click();
   assert.deepEqual(f.requests.filter((r) => r.payload), [{ path: 'api/local-wsl-remote/upgrade-dsh', payload: { distro: 'Ubuntu' } }]);
   assert.doesNotMatch(f.text(await render()), /upgrade.button/);
+});
+
+test('WSL upgrade statuses do not offer another install, even during reconnection', async () => {
+  for (const state of ['installing', 'done', 'manual', 'restart', 'available']) {
+    const connected = !['installing', 'available'].includes(state);
+    const host = { ...status.distros[0], state: connected ? 'connected' : 'disconnected', dshUpgrade: { state } };
+    const f = load(() => ({ ...status, distros: [host] }));
+    const row = f.React.createElement(f.registered.get('local-wsl-remote-connections'), {});
+    await f.render(row);
+    await f.flush();
+    const tree = await f.render(row);
+    assert.doesNotMatch(f.text(tree), /upgrade.button/);
+    const panel = f.all(tree).find((n) => n.props.className === 'lwr-upgrade');
+    if (state === 'available') assert.equal(panel, undefined, 'discard a stale offer when disconnected');
+    else assert.ok(f.text(panel).includes(`upgrade.${state}`));
+    if (state === 'installing') assert.equal(f.button(tree, 'connect').props.disabled, true);
+  }
 });
 
 test('macOS settings expose SSH add and connect instead of resident mode', async () => {
