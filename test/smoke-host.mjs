@@ -71,6 +71,11 @@ hostServices.settingsController.mutate = async () => { throw Object.assign(new E
 assert.deepEqual(await service.models.rpc(null, 'settings/mutate', { ns: 'demo', ops: [], expectedRevision: 1 }), { ok: false, error: { code: 'settings/conflict', message: 'fixture conflict' } });
 service.fresh = async () => {};
 service.distros = [{ name: 'Fixture-Ubuntu' }];
+const previousReady = service.bridgeReady;
+service.bridgeReady = true;
+const pending = await service.status();
+assert.deepEqual(pending, JSON.parse(JSON.stringify(pending)), 'pending upgrades must remain lossless JSON');
+service.bridgeReady = previousReady;
 const remoteCalls = [];
 service.bridge.client = async (host) => ({ call: async (endpoint, payload) => {
   remoteCalls.push({ host, endpoint, payload });

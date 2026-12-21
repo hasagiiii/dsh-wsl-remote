@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-wsl-remote",
-  "version": "4.4.5",
+  "version": "4.4.6",
   "private": true,
   "type": "module",
   "description": "WSL and SSH remote hosts for DeepSeek Harness, like the Codex desktop app: each WSL distribution or SSH server runs your own dsh (its ~/.dsh, models, plugins and Linux files), and its workspaces and sessions appear in the Windows window beside the Windows ones.",
@@ -23,6 +23,7 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.5 <4.3.0",
     "@deepseek-ai/schemastery": ">=3.18.5 <3.21.0",
+    "@deepseek-ai/dsh-app-boot": ">=0.2.1-rc.5 <0.2.3-0 || >=0.3.0-rc.2 <0.3.1-0",
     "@deepseek-ai/dsh-api-gateway": ">=0.2.1-rc.5 <0.2.3-0 || >=0.3.0-rc.2 <0.3.1-0",
     "@deepseek-ai/dsh-client-connection": ">=0.2.1-rc.5 <0.2.3-0 || >=0.3.0-rc.2 <0.3.1-0",
     "@deepseek-ai/dsh-typert-registry": ">=0.2.1-rc.5 <0.2.3-0 || >=0.3.0-rc.2 <0.3.1-0"
@@ -30,6 +31,7 @@
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": { "optional": true },
     "@deepseek-ai/schemastery": { "optional": true },
+    "@deepseek-ai/dsh-app-boot": { "optional": true },
     "@deepseek-ai/dsh-api-gateway": { "optional": true },
     "@deepseek-ai/dsh-client-connection": { "optional": true },
     "@deepseek-ai/dsh-typert-registry": { "optional": true }

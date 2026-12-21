@@ -852,12 +852,16 @@ export default class WslRemoteService extends Service {
       ...(this.migrated ? { migratedFromStartupMode: true } : {}),
       sshAvailable: true,
       sshConfigHosts: readSshConfigHosts().filter((dest) => !this.settings.sshHosts.includes(dest)),
-      distros: this.hostEntries().map((entry) => ({
-        ...(entry.isDefault !== undefined ? { isDefault: entry.isDefault } : {}),
-        autoConnect: this.settings.autoConnect.includes(entry.name),
-        ...(this.bridgeReady && entry.kind === 'wsl' ? { dshUpgrade: this.dshUpgrades.status(this.connections.get(entry.name)) } : {}),
-        ...(this.connections.get(entry.name)?.snapshot() ?? { name: entry.name, kind: entry.kind, ...(entry.dest ? { dest: entry.dest } : {}), state: 'disconnected' }),
-      })),
+      distros: this.hostEntries().map((entry) => {
+        const connection = this.connections.get(entry.name);
+        const dshUpgrade = this.bridgeReady && entry.kind === 'wsl' ? this.dshUpgrades.status(connection) : undefined;
+        return {
+          ...(entry.isDefault !== undefined ? { isDefault: entry.isDefault } : {}),
+          autoConnect: this.settings.autoConnect.includes(entry.name),
+          ...(dshUpgrade ? { dshUpgrade } : {}),
+          ...(connection?.snapshot() ?? { name: entry.name, kind: entry.kind, ...(entry.dest ? { dest: entry.dest } : {}), state: 'disconnected' }),
+        };
+      }),
     };
   }
 }

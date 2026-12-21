@@ -2,9 +2,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evaluatePluginCompatibility, getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot';
+import { desktopVersion } from '../lib/dsh-upgrade.js';
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const runtime = getDshRuntimeVersion();
+delete process.env.DSH_INSTALL_DIR;
+assert.equal(await desktopVersion(), runtime, 'the desktop Host needs no CLI environment override');
 const issue = evaluatePluginCompatibility(manifest, {}, runtime);
 console.log(`runtime ${runtime}; ${manifest.name}@${manifest.version}: ${issue === undefined ? 'compatible' : `INCOMPATIBLE ${JSON.stringify(issue.requirements)}`}`);
 assert.equal(issue, undefined, `unsupported installed runtime ${runtime}`);
