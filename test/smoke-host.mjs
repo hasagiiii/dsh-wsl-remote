@@ -28,7 +28,7 @@ const status = await service.status();
 console.log(JSON.stringify(status, null, 2));
 assert.equal(status.shareLogin, true);
 assert.ok(Array.isArray(status.distros));
-assert.deepEqual([...routes.keys()].sort(), ['connect', 'connections', 'disconnect', 'open', 'settings', 'linux/list', 'linux/mkdir', 'distros', 'model-catalog', 'models/rpc', 'models/preview', 'models/apply', 'models/provider-plugin', 'models/install-provider', 'session-holder', 'plugins', 'plugins/change', 'plugins/install', 'plugins/install-status', 'plugins/install-cancel', 'restart', 'open-requests', 'open-requests/claim', 'ssh/add', 'ssh/remove', 'plugins/sync-plan', 'plugins/sync', 'plugins/sync-status', 'plugins/sync-cancel', 'sessions/copy', 'sessions/copy-plan'].map((p) => `/api/local-wsl-remote/${p}`).sort());
+assert.deepEqual([...routes.keys()].sort(), ['connect', 'connections', 'upgrade-dsh', 'disconnect', 'open', 'settings', 'linux/list', 'linux/mkdir', 'distros', 'model-catalog', 'models/rpc', 'models/preview', 'models/apply', 'models/provider-plugin', 'models/install-provider', 'session-holder', 'plugins', 'plugins/change', 'plugins/install', 'plugins/install-status', 'plugins/install-cancel', 'restart', 'open-requests', 'open-requests/claim', 'ssh/add', 'ssh/remove', 'plugins/sync-plan', 'plugins/sync', 'plugins/sync-status', 'plugins/sync-cancel', 'sessions/copy', 'sessions/copy-plan'].map((p) => `/api/local-wsl-remote/${p}`).sort());
 assert.equal(tools[0].name, 'wsl_remote_connections');
 const bad = await routes.get('/api/local-wsl-remote/connect').fetch(new Request('http://x/', { method: 'POST', body: JSON.stringify({ distro: 'no such distro' }) }));
 assert.equal(bad.status, 400);
@@ -36,6 +36,7 @@ const saved = await (await routes.get('/api/local-wsl-remote/settings').fetch(ne
 assert.equal(saved.shareLogin, false);
 const post = async (path, value) => routes.get(`/api/local-wsl-remote/${path}`).fetch(new Request('http://x/', { method: 'POST', body: JSON.stringify(value) }));
 assert.equal((await post('linux/list', { distro: 'no such distro' })).status, 400);
+assert.equal((await post('upgrade-dsh', { distro: 'ssh:dev' })).status, 400);
 const distro = status.distros[0]?.name;
 if (distro !== undefined) {
   // Needs a real WSL distribution: the picker's first page is the Linux home.
@@ -97,9 +98,25 @@ catalogError = { code: 'gateway/invocation-unavailable', message: 'no active Rem
 const signal = new AbortController().signal;
 assert.deepEqual(await service.bridge.modelCatalog('Fixture-Ubuntu', signal), catalog);
 assert.deepEqual(catalogCalls.splice(0), [['models/catalog', signal], ['session/modelCatalog', signal]]);
-catalogError = { code: 'models/provider-unavailable', message: 'fixture failure' };
-assert.deepEqual(await service.models.rpc('Fixture-Ubuntu', 'models/catalog', {}), { ok: false, error: catalogError });
-assert.deepEqual(catalogCalls, [['models/catalog', undefined]]);
+const missingCatalog = 'WSL dsh: transport failure for /api/models/catalog: HTTP 404';
+catalogError = { code: 'gateway/internal', message: missingCatalog, details: {} };
+assert.deepEqual(await service.bridge.modelCatalog('Fixture-Ubuntu', signal), catalog);
+assert.deepEqual(catalogCalls.splice(0), [['models/catalog', signal], ['session/modelCatalog', signal]]);
+const settingsCatalog = await post('models/rpc', { distro: 'Fixture-Ubuntu', endpoint: 'models/catalog', args: {} });
+assert.deepEqual(await settingsCatalog.json(), { ok: true, value: catalog });
+assert.deepEqual(catalogCalls.splice(0), [['models/catalog', undefined], ['session/modelCatalog', undefined]]);
+const aborted = AbortSignal.abort();
+await assert.rejects(service.bridge.modelCatalog('Fixture-Ubuntu', aborted), /HTTP 404/);
+assert.deepEqual(catalogCalls.splice(0), [['models/catalog', aborted]]);
+for (catalogError of [
+  { code: 'models/provider-unavailable', message: 'fixture failure' },
+  { code: 'gateway/internal', message: missingCatalog.replace('404', '403') },
+  { code: 'gateway/internal', message: missingCatalog.replace('404', '500') },
+  { code: 'gateway/internal', message: missingCatalog.replace('models/catalog', 'other/route') },
+]) {
+  assert.deepEqual(await service.models.rpc('Fixture-Ubuntu', 'models/catalog', {}), { ok: false, error: catalogError });
+  assert.deepEqual(catalogCalls.splice(0), [['models/catalog', undefined]]);
+}
 service.bridge.client = originalClient;
 hostServices.llm.listProviders = hostServices.llm.listConfigurableProviders = async () => [];
 hostServices.settingsController.describe = async () => ({ writable: true, namespaces: [] });

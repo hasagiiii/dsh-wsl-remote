@@ -24,6 +24,7 @@ import schema from '@deepseek-ai/schemastery';
 import { listDistros } from './lib/wsl.js';
 import { RemoteConnection } from './lib/remote.js';
 import { MIN_DSH_VERSION } from './lib/version.js';
+import { DshUpgrades } from './lib/dsh-upgrade.js';
 import { isDistro, isProfile, loadSettings, writeSettings } from './lib/state.js';
 import { watchRequests } from './lib/requests.js';
 import { createLinuxDirectory, listLinuxDirectory, parseOsRelease, remoteHome, toRemoteAddress, toUncPath } from './lib/linux-fs.js';
@@ -165,6 +166,7 @@ export default class WslRemoteService extends Service {
     this.discoveredAt = 0;
     this.discovering = undefined;
     this.connections = new Map();
+    this.dshUpgrades = new DshUpgrades((distro) => this.bridge.client(distro));
     /** Bridge listeners told when a connection's state changes. */
     this.hostListeners = new Set();
     this.ready = this.discover();
@@ -381,6 +383,13 @@ export default class WslRemoteService extends Service {
         },
       });
       route('connections', ['GET'], () => this.status());
+      route('upgrade-dsh', ['POST'], async (request) => {
+        const { distro } = await body(request);
+        if (isSshHost(distro) || !this.bridgeReady) throw new Error('A connected WSL distribution is required');
+        await this.known(distro);
+        await this.dshUpgrades.upgrade(this.connections.get(distro));
+        return this.status();
+      });
       // Copy a session into another workspace. Ids are the ones this window
       // sees (merged); the bridge resolves which host reads and which writes.
       // `sessions/copy-plan` lists the workspace files the session changed and
@@ -846,6 +855,7 @@ export default class WslRemoteService extends Service {
       distros: this.hostEntries().map((entry) => ({
         ...(entry.isDefault !== undefined ? { isDefault: entry.isDefault } : {}),
         autoConnect: this.settings.autoConnect.includes(entry.name),
+        ...(this.bridgeReady && entry.kind === 'wsl' ? { dshUpgrade: this.dshUpgrades.status(this.connections.get(entry.name)) } : {}),
         ...(this.connections.get(entry.name)?.snapshot() ?? { name: entry.name, kind: entry.kind, ...(entry.dest ? { dest: entry.dest } : {}), state: 'disconnected' }),
       })),
     };

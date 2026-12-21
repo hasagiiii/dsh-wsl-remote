@@ -57,7 +57,7 @@ function load(reply, options = {}) {
   };
   const primitives = { Modal: 'Modal', Button: 'Button' };
   runInNewContext(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), {
-    window: { __ModuleLoader__: { load(value) { plugin = value; } }, addEventListener() {}, removeEventListener() {}, confirm: () => true },
+    window: { __ModuleLoader__: { load(value) { plugin = value; } }, addEventListener() {}, removeEventListener() {}, confirm: options.confirm ?? (() => true) },
     document: { head: { appendChild() {} }, createElement: () => ({ remove() {} }), querySelectorAll: () => [], body: {} },
     MutationObserver: class { observe() {} disconnect() {} },
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
@@ -139,6 +139,26 @@ test('Settings list WSL distributions and SSH hosts with the same actions, plus 
   await f.flush();
   const posts = f.requests.filter((request) => request.payload).map((request) => [request.path.replace('api/local-wsl-remote/', ''), request.payload]);
   assert.deepEqual(posts, [['connect', { distro: 'ssh:me@dev' }], ['ssh/remove', { distro: 'ssh:me@dev' }], ['ssh/add', { dest: 'prod' }]]);
+});
+
+test('WSL catalog upgrade asks for confirmation and targets just that distro', async () => {
+  let consent = false;
+  const dshUpgrade = { state: 'available', target: '0.3.0-rc.4' };
+  const f = load((path) => path.endsWith('/upgrade-dsh') ? status : {
+    ...status, distros: status.distros.map((host) => ({ ...host, state: 'connected', dshUpgrade })),
+  }, { confirm: () => consent });
+  const render = () => f.render(f.React.createElement(f.registered.get('local-wsl-remote-connections'), {}));
+  await render();
+  await f.flush();
+  const tree = await render();
+  assert.equal(f.text(tree).split('upgrade.button').length, 2);
+  const click = f.button(tree, 'upgrade.button').props.onClick;
+  await click();
+  assert.equal(f.requests.filter((r) => r.payload).length, 0);
+  consent = true;
+  await click();
+  assert.deepEqual(f.requests.filter((r) => r.payload), [{ path: 'api/local-wsl-remote/upgrade-dsh', payload: { distro: 'Ubuntu' } }]);
+  assert.doesNotMatch(f.text(await render()), /upgrade.button/);
 });
 
 test('macOS settings expose SSH add and connect instead of resident mode', async () => {

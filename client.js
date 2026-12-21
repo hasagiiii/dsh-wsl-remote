@@ -70,6 +70,15 @@ window.__ModuleLoader__.load({
         'shared': '共享登录',
         'separate': '独立登录',
         'attached': '已连接到正在运行的 dsh',
+        'upgrade.available': '当前使用旧版模型目录接口。需要升级 WSL 中的 dsh 才能使用新接口。',
+        'upgrade.button': '升级 dsh',
+        'upgrade.confirm': '在 {distro} 中通过 npm 全局升级 dsh 至 {target}？安装后将自动重连，可能中断正在运行的任务。',
+        'upgrade.confirmAttached': '在 {distro} 中通过 npm 全局升级 dsh 至 {target}？安装后需要手动重启独立运行的 dsh。',
+        'upgrade.installing': '正在升级 dsh 至 {target}…',
+        'upgrade.restart': '请在 WSL 中重启独立运行的 dsh，然后重新连接以检查新接口。',
+        'upgrade.manual': '仍在使用旧版模型目录接口。请检查 WSL 中的 dsh 版本并手动升级后重连。',
+        'upgrade.done': 'dsh 已升级，新版模型目录接口可用。',
+        'upgrade.failed': '升级未完成。{message}',
         'requirement': '需要在发行版中安装 dsh {version} 或更高版本：npm install -g @deepseek-ai/dsh',
         'share.title': '共享登录状态',
         'share.description': '开启后，WSL 中的 dsh 直接使用本机 Windows 的凭据存储：DeepSeek 账号登录、API Key 和令牌刷新只需在一处完成（刷新在 Windows 的文件锁下进行，不会互相作废）。关闭后两边各自登录。修改后对新连接生效。',
@@ -326,6 +335,15 @@ window.__ModuleLoader__.load({
         'shared': 'shared sign-in',
         'separate': 'separate sign-in',
         'attached': 'joined its running dsh',
+        'upgrade.available': 'Using the legacy model catalog. Upgrade dsh in WSL to use the new API.',
+        'upgrade.button': 'Upgrade dsh',
+        'upgrade.confirm': 'Upgrade dsh globally to {target} via npm in {distro}? Reconnecting automatically may interrupt running tasks.',
+        'upgrade.confirmAttached': 'Upgrade dsh globally to {target} via npm in {distro}? You will need to restart the independently running dsh manually.',
+        'upgrade.installing': 'Upgrading dsh to {target}…',
+        'upgrade.restart': 'Restart the independently running dsh in WSL, then reconnect to check the new API.',
+        'upgrade.manual': 'Still using the legacy model catalog. Check the WSL dsh version, upgrade manually and reconnect.',
+        'upgrade.done': 'dsh upgraded and the new model catalog is available.',
+        'upgrade.failed': 'Upgrade incomplete. {message}',
         'requirement': 'Requires dsh {version} or newer in the distribution: npm install -g @deepseek-ai/dsh',
         'share.title': 'Share sign-in',
         'share.description': 'When on, the dsh in WSL uses this Windows credential store directly: DeepSeek sign-in, API keys and token refreshes happen once (refreshes run under the Windows file lock, so neither side invalidates the other). When off, each side signs in on its own. Applies to new connections.',
@@ -2145,7 +2163,9 @@ window.__ModuleLoader__.load({
 
         function Host({ host, onResult }) {
           const tr = useT();
-          const [busy, setBusy] = React.useState(false);
+          const [working, setBusy] = React.useState(false);
+          const upgrade = !isSsh(host.name) && host.dshUpgrade;
+          const busy = working || upgrade?.state === 'installing';
           const [failure, setFailure] = React.useState(undefined);
           const run = async (action) => {
             setBusy(true);
@@ -2162,6 +2182,17 @@ window.__ModuleLoader__.load({
           const connected = host.state === 'connected';
           const connecting = host.state === 'connecting';
           const ssh = isSsh(host.name);
+          const upgradeDsh = () => {
+            if (!window.confirm(tr(host.attached ? 'upgrade.confirmAttached' : 'upgrade.confirm', { distro: host.name, target: upgrade.target }))) return;
+            return run(async () => {
+              try {
+                const value = await call('api/local-wsl-remote/upgrade-dsh', { method: 'POST', body: JSON.stringify({ distro: host.name }) });
+                onResult(value);
+              } catch (error) {
+                throw new Error(tr('upgrade.failed', { message: error.message }));
+              }
+            });
+          };
           const remove = () => {
             if (window.confirm(tr('ssh.removeConfirm', { dest: destOf(host.name) }))) post('ssh/remove');
           };
@@ -2179,6 +2210,8 @@ window.__ModuleLoader__.load({
                 host.isDefault && h('span', { className: 'lwr-badge' }, tr('default'))),
               h('div', { className: 'lwr-note' }, [tr(`state.${host.state}`), ...details].join(' · ')),
               host.requirement && h(Requirement, { host }),
+              upgrade && h('div', { className: 'lwr-note', role: 'status' }, tr(`upgrade.${upgrade.state}`, { target: upgrade.target }),
+                connected && upgrade.state === 'available' && h('button', { type: 'button', className: 'lwr-button', style: { marginInlineStart: 6 }, disabled: busy, onClick: upgradeDsh }, tr('upgrade.button'))),
               host.state === 'error' && host.error && !host.requirement && h('div', { className: 'lwr-alert', role: 'alert' }, host.error),
               host.state === 'error' && host.hint && h('div', { className: 'lwr-note' }, tr(`ssh.hint.${host.hint}`, { dest: destOf(host.name) })),
               host.launcher && h(Launcher, { launcher: host.launcher }),
