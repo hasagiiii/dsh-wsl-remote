@@ -6,7 +6,7 @@
 //  - the distribution's own model catalog;
 //  - disconnecting leaves no dsh process group behind in WSL.
 //   ELECTRON_RUN_AS_NODE=1 "DeepSeek Harness.exe" --expose-internals --import ./test/resolve-boot.mjs \
-//     test/boot-select.mjs <profileDir> <distro>
+//     test/boot-wsl-session.mjs <profileDir> <distro>
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { loadLayeredEnv, loadProfileDirectory, reportSkippedBundles } from '@deepseek-ai/dsh-app-boot';
@@ -92,8 +92,9 @@ try {
   step('the distribution\'s own model catalog');
   const catalog = await wsl.bridge.modelCatalog(distro);
   console.log('   WSL providers:', catalog.groups.map((group) => `${group.id}(${group.models.length})`).join(', ') || '(none)');
-  const windowsCatalog = await rpc('session/modelCatalog', {});
-  assert.ok(windowsCatalog.ok);
+  // Use the plugin's local controller selection: DSH 0.3 removed session/modelCatalog.
+  const windowsCatalog = await wsl.callModelHost(null, 'models/catalog', {});
+  assert.ok(windowsCatalog.ok, JSON.stringify(windowsCatalog.error));
   console.log('   Windows providers:', windowsCatalog.value.groups.map((group) => group.id).join(', ') || '(none)');
 
   step('disconnect: no dsh process group left in WSL');
