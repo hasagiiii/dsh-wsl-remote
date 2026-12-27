@@ -10,7 +10,7 @@
  *    the attachments its events name.
  *  - `importSession` stores those attachments, then creates a new ordinary
  *    Session seeded with the copied events, exactly like a fork
- *    (`agents.create({ seed, inheritedEventCount, meta: { isSeeded } })`), but
+ *    (`sessionData.create` and `agents.createFromData`, or legacy `agents.create`), but
  *    with the target workspace's directory as its cwd, a working-directory
  *    change recorded after the inherited prefix, and the notice the model
  *    gets for any other `cd`.
@@ -115,6 +115,24 @@ async function readAll(chunks) {
   return Buffer.concat(parts);
 }
 
+// The registry moved the main directory into an environment in DSH 0.4.
+function workspaceRoot(registry, workspace) {
+  const root = workspace.defaultEnvironmentId === undefined
+    ? workspace.path
+    : registry.environments.mainDirectory(workspace.defaultEnvironmentId);
+  if (!root) throw new Error(`workspace "${workspace.id}" has no main directory`);
+  return root;
+}
+
+// A cold observation may include synthetic closers for an interrupted turn.
+// As in session/fork only the stored prefix is eligible for copying.
+function observedEvents(observation) {
+  if (typeof observation.data?.readEvents === 'function') {
+    return observation.data.readEvents(0, observation.persistedEventCount ?? observation.cursor + 1);
+  }
+  return observation.events;
+}
+
 /**
  * The folder a Session's files are taken relative to: the registered
  * workspace that lists it, else its recorded directory.
@@ -123,7 +141,7 @@ function sessionRoot(ctx, sessionId, header) {
   const registry = ctx.get('workspaceRegistry');
   try {
     const owner = registry?.list?.().find((workspace) => workspace.sessionIds.includes(sessionId));
-    if (owner !== undefined) return owner.path;
+    if (owner !== undefined) return workspaceRoot(registry, owner);
   } catch {}
   return header?.cwd;
 }
@@ -139,7 +157,7 @@ export async function planSessionFiles(ctx, sessionId, signal) {
   try {
     const root = sessionRoot(ctx, sessionId, observation.header);
     if (root === undefined) return { files: [], skipped: [] };
-    const plan = await planFiles(observation.events, root, observation.header?.cwd);
+    const plan = await planFiles(await observedEvents(observation), root, observation.header?.cwd);
     return { root, ...plan };
   } finally {
     observation[Symbol.dispose]?.();
@@ -151,9 +169,11 @@ export async function planSessionFiles(ctx, sessionId, signal) {
  * @returns {Promise<{ root: string, existing: string[] }>}
  */
 export async function existingInWorkspace(ctx, workspaceId, relatives) {
-  const workspace = ctx.get('workspaceRegistry')?.get(workspaceId);
+  const registry = ctx.get('workspaceRegistry');
+  const workspace = registry?.get(workspaceId);
   if (workspace === undefined) throw new Error(`workspace "${workspaceId}" not found`);
-  return { root: workspace.path, existing: await existingFiles(workspace.path, relatives) };
+  const root = workspaceRoot(registry, workspace);
+  return { root, existing: await existingFiles(root, relatives) };
 }
 
 /**
@@ -169,7 +189,7 @@ export async function exportSession(ctx, sessionId, options = {}, signal) {
   const observation = await query.observeSession(sessionId, signal === undefined ? {} : { signal });
   try {
     if (observation.header?.origin === 'subagent') throw new Error('a subagent session cannot be copied; copy its parent session');
-    const events = observation.events;
+    const events = await observedEvents(observation);
     const boundary = latestCompletedPrefixBoundary(events);
     if (boundary === undefined) throw Object.assign(new Error('this session has no completed turn to copy yet'), { code: 'session/fork-unavailable' });
     const prefix = events.slice(0, boundary + 1);
@@ -254,12 +274,21 @@ function replaceImageRefs(value, replaced) {
  * request. Mirrors `buildForkSeed` for a closed prefix.
  * @returns {{ seed: object[], inheritedEventCount: number }}
  */
-export function buildCopySeed(events, cwd) {
+export function buildCopySeed(events, cwd, change = 'working-directory/change') {
   const prefix = copyableEvents(events);
+  // Environment ids and execution hosts are local to the source. Keep sequence
+  // numbers intact for references in the log, including on older readers that
+  // reject environment/change. The target binds its environment on the next turn.
+  for (const event of prefix) {
+    if (event.type === 'environment/change' || event.type === 'workspace-root/change') {
+      event.type = change;
+      event.data = { cwd };
+    }
+  }
   const time = prefix.at(-1)?.time ?? Date.now();
   const seed = [...prefix];
   seed.push({ type: 'session/end-seed', seq: seed.length, time, data: { inherited: true } });
-  seed.push({ type: 'working-directory/change', seq: seed.length, time, data: { cwd } });
+  seed.push({ type: change, seq: seed.length, time, data: { cwd } });
   return { seed, inheritedEventCount: prefix.length };
 }
 
@@ -299,9 +328,11 @@ export async function importSession(ctx, copy, target) {
   const registry = ctx.get('workspaceRegistry');
   const workspace = registry?.get(target.workspaceId);
   if (workspace === undefined) throw new Error(`workspace "${target.workspaceId}" not found`);
-  const cwd = workspace.path;
+  const cwd = workspaceRoot(registry, workspace);
   const agents = ctx.get('agents');
-  if (agents?.create === undefined) throw new Error('this dsh cannot create sessions');
+  const sessionData = ctx.get('sessionData');
+  const fromData = typeof agents?.createFromData === 'function' && typeof sessionData?.create === 'function';
+  if (!fromData && typeof agents?.create !== 'function') throw new Error('this dsh cannot create sessions');
 
   // Files first: a failed write leaves no half-made session behind.
   const hasFiles = copy.workspaceFiles !== undefined && (Array.isArray(copy.workspaceFiles) ? copy.workspaceFiles.length > 0 : (copy.workspaceFiles.count ?? 0) > 0);
@@ -317,7 +348,9 @@ export async function importSession(ctx, copy, target) {
     .map(([relative, original]) => [original, targetPath(cwd, relative)]));
   const rewrite = copyRewriter({ fromRoot: copy.root ?? copy.cwd, fromHost: copy.host, toRoot: cwd, externals });
   const history = rewrite === undefined ? copy.events : rewriteEvents(copy.events, rewrite).events;
-  const { seed, inheritedEventCount } = buildCopySeed(replaceImageRefs(history, replaced), cwd);
+  const change = workspace.defaultEnvironmentId !== undefined || typeof ctx.get('workingDirectory')?.setHost === 'function'
+    ? 'workspace-root/change' : 'working-directory/change';
+  const { seed, inheritedEventCount } = buildCopySeed(replaceImageRefs(history, replaced), cwd, change);
 
   // The same composition the session controller gives a fork: the source's
   // preset when this host has it, else the default; the window's default model.
@@ -332,19 +365,16 @@ export async function importSession(ctx, copy, target) {
   const sessionId = `session-${globalThis.crypto.randomUUID()}`;
   const notice = copyNotice({ from: copy.root ?? copy.cwd ?? '(unknown)', to: cwd, fromHost: target.fromHost, toHost: target.toHost, files: files.written, origins: copy.origins ?? {}, rewritten: rewrite !== undefined });
 
-  const handle = await agents.create({
-    sessionId,
-    seed,
-    inheritedEventCount,
-    meta: {
-      cwd,
-      isSeeded: true,
-      ...(agentPreset === undefined ? {} : { agentPreset }),
-    },
+  const composition = await controller?.agents?.composeAgent?.(agentPreset);
+  const meta = { cwd, isSeeded: true, ...(agentPreset === undefined ? {} : { agentPreset }) };
+  const options = {
     ...(selection === undefined ? {} : { agentOptions: { provider: selection.provider, model: selection.model } }),
     setup: async (agentCtx, agent) => {
-      controller?.agents?.installSelection?.(agent);
-      if (presets !== undefined && agentPreset !== undefined) await presets.mount(agentCtx, agentPreset);
+      if (composition) await composition.setup(agentCtx, agent);
+      else {
+        controller?.agents?.installSelection?.(agent);
+        if (presets !== undefined && agentPreset !== undefined) await presets.mount(agentCtx, agentPreset);
+      }
       agent.inject({
         id: globalThis.crypto.randomUUID(),
         role: 'user',
@@ -352,7 +382,11 @@ export async function importSession(ctx, copy, target) {
         source: { kind: 'working-directory' },
       });
     },
-  });
+  };
+  // createFromData takes ownership of the writer, including on startup failure.
+  const handle = fromData
+    ? await agents.createFromData(await sessionData.create(sessionId, meta, { seed, inheritedEventCount }), options)
+    : await agents.create({ sessionId, meta, seed, inheritedEventCount, ...options });
   await workspace.attachSession(sessionId);
   if (typeof copy.title === 'string' && copy.title.length > 0) {
     try {

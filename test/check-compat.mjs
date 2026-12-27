@@ -15,6 +15,7 @@ for (const [version, supported] of [
   ['0.2.1-rc.4', false], ['0.2.1-rc.5', true], ['0.2.2-rc.1', true], ['0.2.2', true],
   ['0.2.3-rc.1', false], ['0.3.0-rc.1', false], ['0.3.0-rc.2', true], ['0.3.0-rc.5', true],
   ['0.3.0', true], ['0.3.1-rc.1', false],
+  ['0.4.0-alpha.3', false], ['0.4.0-rc.1', true], ['0.4.0', true], ['0.4.1-rc.1', false],
 ]) {
   const result = evaluatePluginCompatibility(manifest, {}, version);
   assert.equal(result === undefined, supported, version);

@@ -230,7 +230,8 @@ export default class WslRemoteService extends Service {
             return {
               items: registry.list().map((workspace) => ({
                 workspaceId: workspace.id,
-                path: workspace.path,
+                ...(workspace.defaultEnvironmentId ? { defaultEnvironmentId: workspace.defaultEnvironmentId } : {}),
+                path: registry.environments?.mainDirectory(workspace.defaultEnvironmentId) ?? workspace.path,
                 title: workspace.title,
                 sessionIds: [...workspace.sessionIds],
                 createdAt: workspace.createdAt,

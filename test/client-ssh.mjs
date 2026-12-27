@@ -201,6 +201,27 @@ test('macOS settings expose SSH add and connect instead of resident mode', async
   assert.ok(f.requests.some((r) => r.path.endsWith('/ssh/add') && r.payload.dest === 'prod'));
 });
 
+test('DSH 0.4 workspace pickers and Edit workspace share the remote flow and preserve the WSL address', async () => {
+  const f = load((path) => path.endsWith('/linux/list')
+    ? { path: '/home/me/extra', crumbs: [], entries: [] }
+    : status);
+  const Flow = f.registered.get('workspace.dialogs.directoryFlow');
+  assert.equal(typeof Flow, 'function');
+  for (const name of ['sidebar.workspaces', 'conversation.hero.workspace', 'workspace.picker']) {
+    assert.equal(f.registered.get(`${name}.directoryFlow`), Flow);
+  }
+  const picked = [];
+  const element = f.React.createElement(Flow, { open: true, busy: false, onPicked: (path) => picked.push(path), onCancel() {}, onError: assert.fail });
+  let tree = await f.render(element);
+  f.all(tree).find((node) => node.props?.role === 'radio' && f.text(node).includes('ws.wsl')).props.onClick();
+  tree = await f.render(element);
+  f.button(tree, 'ws.next').props.onClick();
+  tree = await f.render(element);
+  f.button(tree, 'picker.open').props.onClick();
+  assert.deepEqual(picked, ['\\\\wsl.localhost\\Ubuntu\\home\\me\\extra']);
+  assert.deepEqual(f.requests.filter((r) => r.payload), [{ path: 'api/local-wsl-remote/linux/list', payload: { distro: 'Ubuntu' } }]);
+});
+
 test('Add workspace: the SSH card picks an SSH host and the picker hands back an ssh:// address', async () => {
   const f = load((path) => {
     if (path.endsWith('/distros')) return { distros: [{ name: 'Ubuntu', state: 'connected', isDefault: true }, { name: 'ssh:me@dev', state: 'disconnected' }], workspaces: {} };

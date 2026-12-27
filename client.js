@@ -1487,10 +1487,14 @@ window.__ModuleLoader__.load({
         });
       }
 
-      // The holes live under `sidebar.workspaces` / the hero picker; inject waits for their declaration.
+      // DSH 0.4 also opens a folder picker while editing an environment. Preserve the
+      // host address until updateEnvironment can check it against the workspace owner.
+      // inject waits for each slot, including ones absent on older clients.
       const register = (name) => ctx.slots.inject(name, () => ctx.slots.register({ name, priority: -1 }, AddWorkspaceFlow));
       register('sidebar.workspaces.directoryFlow');
       register('conversation.hero.workspace.directoryFlow');
+      register('workspace.picker.directoryFlow');
+      register('workspace.dialogs.directoryFlow');
 
       // ---- Copy a session into another workspace (this or another host). ----
       // A row in the session menu opens a list of workspaces grouped by host;
@@ -1802,7 +1806,8 @@ window.__ModuleLoader__.load({
             const ssh = isSsh(info.distro);
             const shown = destOf(info.distro);
             const title = os ? t(ssh ? 'badge.titleSsh' : 'badge.title', { distro: shown, os, state: stateText(state) }) : t(ssh ? 'badge.titleSshNoOs' : 'badge.titleNoOs', { distro: shown, state: stateText(state) });
-            const key = `${info.distro}|${os}|${state}|${title}`;
+            // Editing a 0.4 environment can change its main folder without changing workspaceId.
+            const key = `${info.distro}|${os}|${state}|${title}|${info.linux}`;
             if (tag !== null && tag.dataset.key === key) continue;
             if (tag === null) {
               tag = document.createElement('span');

@@ -73,7 +73,7 @@
 
 ```bash
 npm i -g @deepseek-ai/dsh
-bash -lc 'dsh --version'   # 本插件支持 DeepSeek Harness 0.2.1-rc.5 到 0.2.2，或 0.3.0-rc.2 到 0.3.0
+bash -lc 'dsh --version'   # 本插件支持 DeepSeek Harness 0.2.1-rc.5 到 0.2.2、0.3.0-rc.2 到 0.3.0，或 0.4.0-rc.1 到 0.4.0
 ```
 
 缺少 dsh 或版本过低时，设置页会列出可以复制的安装命令，见下文。

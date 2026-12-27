@@ -73,7 +73,7 @@ Install your own `dsh` on every remote host you want to connect:
 
 ```bash
 npm i -g @deepseek-ai/dsh
-bash -lc 'dsh --version'   # Plugin hosts: 0.2.1-rc.5 through 0.2.2, or 0.3.0-rc.2 through 0.3.0
+bash -lc 'dsh --version'   # Plugin hosts: 0.2.1-rc.5 through 0.2.2, 0.3.0-rc.2 through 0.3.0, or 0.4.0-rc.1 through 0.4.0
 ```
 
 When dsh is missing or too old, the Settings page shows the install commands to copy; see below.
