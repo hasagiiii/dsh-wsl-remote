@@ -70,13 +70,19 @@ window.__ModuleLoader__.load({
         'shared': '共享登录',
         'separate': '独立登录',
         'attached': '已连接到正在运行的 dsh',
-        'upgrade.available': '升级后可使用新版模型目录接口。',
+        'upgrade.available': '建议升级到与桌面端相同的版本。',
+        'upgrade.required': '检测到旧版模型目录接口。必须升级 dsh 才能使用新版模型目录。',
+        'upgrade.offline': '连接 WSL 后可检查版本并升级。',
+        'upgrade.unknown': '暂时无法确认版本，请稍后重试。',
+        'upgrade.aligned': '已与桌面端版本一致。',
+        'upgrade.ahead': 'WSL 版本较新，建议将桌面端升级到相同版本。',
+        'upgrade.desktop': '桌面端 {target}',
         'upgrade.button': '升级 dsh',
         'upgrade.confirm': '在 {distro} 中通过 npm 全局升级 dsh 至 {target}？安装后将自动重连，可能中断正在运行的任务。',
         'upgrade.confirmAttached': '在 {distro} 中通过 npm 全局升级 dsh 至 {target}？安装后需要手动重启独立运行的 dsh。',
         'upgrade.installing': '正在升级 dsh 至 {target}…',
         'upgrade.restart': '请在 WSL 中重启独立运行的 dsh，然后重新连接以检查新接口。',
-        'upgrade.manual': '仍在使用旧版模型目录接口。请检查 WSL 中的 dsh 版本并手动升级后重连。',
+        'upgrade.manual': '必须升级才能使用新版模型目录。请检查 WSL 中实际运行的 dsh，手动升级后重连。',
         'upgrade.done': 'dsh 已升级，新版模型目录接口可用。',
         'upgrade.failed': '升级未完成。{message}',
         'requirement': '需要在发行版中安装 dsh {version} 或更高版本：npm install -g @deepseek-ai/dsh',
@@ -335,13 +341,19 @@ window.__ModuleLoader__.load({
         'shared': 'shared sign-in',
         'separate': 'separate sign-in',
         'attached': 'joined its running dsh',
-        'upgrade.available': 'Upgrade to use the new model catalog API.',
+        'upgrade.available': 'We recommend upgrading to match the desktop version.',
+        'upgrade.required': 'Legacy model catalog detected. You must upgrade dsh to use the new model catalog.',
+        'upgrade.offline': 'Connect to WSL to check the version and upgrade.',
+        'upgrade.unknown': 'Could not confirm versions. Try again later.',
+        'upgrade.aligned': 'Matches the desktop version.',
+        'upgrade.ahead': 'WSL is newer. We recommend upgrading the desktop to match.',
+        'upgrade.desktop': 'Desktop {target}',
         'upgrade.button': 'Upgrade dsh',
         'upgrade.confirm': 'Upgrade dsh globally to {target} via npm in {distro}? Reconnecting automatically may interrupt running tasks.',
         'upgrade.confirmAttached': 'Upgrade dsh globally to {target} via npm in {distro}? You will need to restart the independently running dsh manually.',
         'upgrade.installing': 'Upgrading dsh to {target}…',
         'upgrade.restart': 'Restart the independently running dsh in WSL, then reconnect to check the new API.',
-        'upgrade.manual': 'Still using the legacy model catalog. Check the WSL dsh version, upgrade manually and reconnect.',
+        'upgrade.manual': 'The new model catalog requires an upgrade. Check the running WSL dsh, upgrade manually and reconnect.',
         'upgrade.done': 'dsh upgraded and the new model catalog is available.',
         'upgrade.failed': 'Upgrade incomplete. {message}',
         'requirement': 'Requires dsh {version} or newer in the distribution: npm install -g @deepseek-ai/dsh',
@@ -597,7 +609,7 @@ window.__ModuleLoader__.load({
       .lwr-host-wrap[data-upgrade]>.lwr-note{margin:0 14px 12px}
       .lwr-upgrade{--accent:var(--dsw-alias-brand-primary);display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin:0 12px 12px;padding:12px;border-radius:9px;border:1px solid color-mix(in srgb,var(--accent) 24%,transparent);background:color-mix(in srgb,var(--accent) 8%,transparent);color:var(--dsw-alias-label-primary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
       .lwr-upgrade[data-state=done]{--accent:var(--dsw-alias-state-success-primary)}
-      .lwr-upgrade:is([data-state=manual],[data-state=restart]){--accent:var(--dsw-alias-state-warn-primary)}
+      .lwr-upgrade:is([data-state=required],[data-state=manual],[data-state=restart]){--accent:var(--dsw-alias-state-warn-primary)}
       .lwr-upgrade-copy{flex:1;min-width:0}
       .lwr-upgrade-versions{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;font-size:14px;line-height:20px;font-variant-numeric:tabular-nums}
       .lwr-upgrade-versions strong{color:color-mix(in srgb,var(--accent) 72%,var(--dsw-alias-label-primary));font-weight:600}
@@ -2189,14 +2201,15 @@ window.__ModuleLoader__.load({
           const tr = useT();
           const { state, target } = upgrade;
           const available = state === 'available';
-          return h('div', { className: 'lwr-upgrade', 'data-state': state },
+          const message = available && upgrade.required ? 'required' : state;
+          return h('div', { className: 'lwr-upgrade', 'data-state': message },
             state === 'installing' && h('span', { className: 'lwr-upgrade-progress', 'aria-hidden': true }),
             h('div', { className: 'lwr-upgrade-copy', role: 'status' },
-              available && h('div', { className: 'lwr-upgrade-versions' },
-                h('span', null, 'dsh ', current),
-                h('strong', null, '→\u00a0', target)),
-              h('div', { className: available ? 'lwr-note' : undefined }, tr(`upgrade.${state}`, { target }))),
-            available && h('button', { type: 'button', className: 'lwr-button lwr-upgrade-action', 'data-primary': '', disabled: busy, onClick: onUpgrade },
+              h('div', { className: 'lwr-upgrade-versions' },
+                h('span', null, 'dsh ', current || '—'),
+                target && h('strong', null, available ? `→\u00a0${target}` : tr('upgrade.desktop', { target }))),
+              h('div', { className: message === 'required' ? undefined : 'lwr-note' }, tr(`upgrade.${message}`, { target }))),
+            h('button', { type: 'button', className: 'lwr-button lwr-upgrade-action', 'data-primary': available ? '' : undefined, disabled: busy || !available, onClick: onUpgrade },
               h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
                 h('path', { d: 'M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4' })),
               tr('upgrade.button')));
@@ -2207,7 +2220,8 @@ window.__ModuleLoader__.load({
           const [working, setBusy] = React.useState(false);
           const connected = host.state === 'connected';
           const ssh = isSsh(host.name);
-          const upgrade = !ssh && (connected || host.dshUpgrade?.state === 'installing') && host.dshUpgrade;
+          const upgrade = !ssh && (connected || host.dshUpgrade?.state === 'installing'
+            ? host.dshUpgrade ?? { state: 'unknown' } : { state: 'offline' });
           const available = upgrade?.state === 'available';
           const busy = working || upgrade?.state === 'installing';
           const [failure, setFailure] = React.useState(undefined);
@@ -2239,7 +2253,7 @@ window.__ModuleLoader__.load({
             if (window.confirm(tr('ssh.removeConfirm', { dest: destOf(host.name) }))) post('ssh/remove');
           };
           const details = [];
-          if (host.dsh && !available) details.push(tr('version', { version: host.dsh }));
+          if (host.dsh && ssh) details.push(tr('version', { version: host.dsh }));
           // Joined a dsh that runs on its own there (this plugin installed in it) rather than one started for this window.
           if (connected && host.attached) details.push(tr('attached'));
           if (connected && host.shareLogin !== undefined) details.push(tr(host.shareLogin ? 'shared' : 'separate'));

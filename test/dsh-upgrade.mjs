@@ -3,7 +3,7 @@ import test from 'node:test';
 import { setImmediate as flush } from 'node:timers/promises';
 import { DshUpgrades, installDsh } from '../lib/dsh-upgrade.js';
 
-const target = '0.3.0-rc.4';
+const target = '0.4.0-rc.2';
 const ok = { ok: true, value: { groups: [] } };
 const missing = { ok: false, error: { code: 'gateway/internal', message: 'WSL dsh: transport failure for /api/models/catalog: HTTP 404' } };
 function fixture() {
@@ -20,37 +20,38 @@ function fixture() {
   return { c, upgrades, events };
 }
 
-test('only a confirmed legacy catalog prompts, once per WSL session', async () => {
+test('an older WSL always gets an offer, only a confirmed legacy catalog requires it', async () => {
   const { c, upgrades, events } = fixture();
   for (const override of [{ kind: 'ssh' }, { state: 'disconnected' }]) assert.equal(upgrades.status({ ...c, ...override }), undefined);
-  assert.equal(upgrades.status(c), undefined);
-  assert.equal(upgrades.status(c), undefined);
+  assert.deepEqual(upgrades.status(c), { state: 'available', target, required: false });
+  upgrades.status(c);
   await flush();
-  assert.deepEqual(upgrades.status(c), { state: 'available', target });
+  assert.deepEqual(upgrades.status(c), { state: 'available', target, required: true });
   assert.deepEqual(events, ['models/catalog', 'session/modelCatalog']);
   c.session = {};
+  c.facts.dsh = '0.3.0-rc.4';
   c.current = ok;
   upgrades.status(c);
   await flush();
-  assert.equal(upgrades.status(c), undefined);
-  await assert.rejects(upgrades.upgrade(c));
+  assert.deepEqual(upgrades.status(c), { state: 'available', target, required: false });
+  await upgrades.upgrade(c);
+  assert.equal(upgrades.status(c).state, 'done');
 });
 
-test('no upgrade for transient errors, missing legacy API, or stale results', async () => {
+test('transient errors, missing legacy API, or stale results never imply a required upgrade', async () => {
   for (const current of [ok, { ok: false, error: { code: 'gateway/internal', message: 'HTTP 500' } }, missing]) {
     const { c, upgrades } = fixture();
     c.current = current;
     c.legacy = missing;
     upgrades.status(c);
     await flush();
-    assert.equal(upgrades.status(c), undefined);
-    await assert.rejects(upgrades.upgrade(c));
+    assert.deepEqual(upgrades.status(c), { state: 'available', target, required: false });
   }
   const { c, upgrades } = fixture();
   upgrades.status(c);
   c.session = {};
   await flush();
-  assert.equal(upgrades.status(c), undefined);
+  assert.equal(upgrades.status(c).required, false);
 });
 
 test('upgrade locks the distro, rechecks, reconnects and verifies the new catalog', async () => {
@@ -61,10 +62,10 @@ test('upgrade locks the distro, rechecks, reconnects and verifies the new catalo
   assert.equal(upgrades.status(c).state, 'installing');
   await assert.rejects(upgrades.upgrade(c));
   await first;
-  assert.deepEqual(events.slice(2), ['models/catalog', 'session/modelCatalog', 'install', 'disconnect', 'connect', 'models/catalog']);
+  assert.deepEqual(events.slice(2), ['install', 'disconnect', 'connect', 'models/catalog']);
   assert.equal(upgrades.status(c).state, 'done');
   c.session = {};
-  assert.equal(upgrades.status(c), undefined);
+  assert.equal(upgrades.status(c).state, 'aligned');
 });
 
 test('never restart a replacement connection or show unverified success', async () => {
@@ -74,12 +75,14 @@ test('never restart a replacement connection or show unverified success', async 
   upgrades.install = async () => { c.session = {}; };
   await assert.rejects(upgrades.upgrade(c), /Reconnect/);
   assert.ok(!events.includes('disconnect'));
-  assert.equal(upgrades.status(c), undefined);
+  assert.equal(upgrades.status(c).state, 'available');
   await flush();
   upgrades.install = async () => {};
-  c.connect = async () => { c.session = {}; c.current = { ok: true, value: {} }; };
+  c.connect = async () => { c.session = {}; c.current = ok; };
+  await assert.rejects(upgrades.upgrade(c), /Expected dsh/);
+  c.connect = async () => { c.session = {}; c.facts.dsh = target; c.current = { ok: true, value: {} }; };
   await assert.rejects(upgrades.upgrade(c), /could not be verified/);
-  assert.equal(upgrades.status(c), undefined);
+  assert.equal(upgrades.status(c).state, 'aligned');
 });
 
 test('a failed install can retry, and an attached dsh is never stopped', async () => {
@@ -97,12 +100,15 @@ test('a failed install can retry, and an attached dsh is never stopped', async (
   assert.ok(!events.includes('disconnect'));
 });
 
-test('a changed API or a newer CLI prevents installation', async () => {
+test('matching, newer and unknown versions never allow installation', async () => {
   const { c, upgrades, events } = fixture();
-  upgrades.status(c);
-  await flush();
   c.current = ok;
-  await assert.rejects(upgrades.upgrade(c), /changed/);
+  for (const [version, state] of [[target, 'aligned'], ['0.4.0', 'ahead'], ['invalid', 'unknown']]) {
+    c.facts.dsh = version;
+    assert.equal(upgrades.status(c).state, state);
+    await assert.rejects(upgrades.upgrade(c));
+  }
+  c.session = {};
   c.current = missing;
   c.facts.dsh = '0.4.0';
   upgrades.status(c);

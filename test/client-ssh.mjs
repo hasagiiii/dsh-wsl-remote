@@ -155,6 +155,7 @@ test('WSL catalog upgrade asks for confirmation and targets just that distro', a
   const [wsl, ssh] = f.all(tree).filter((n) => n.props.className === 'lwr-host-wrap');
   const panel = wsl.props.children.find((child) => child?.props?.className === 'lwr-upgrade');
   assert.ok(panel, 'upgrade gets a full row outside the host details');
+  assert.match(f.text(panel), /upgrade.available/);
   assert.match(f.text(panel), /0\.2\.2-rc\.1\s+→\s+0\.3\.0-rc\.4/);
   assert.equal(f.button(wsl, 'open').props['data-primary'], undefined);
   assert.equal(f.button(ssh, 'open').props['data-primary'], '');
@@ -166,11 +167,22 @@ test('WSL catalog upgrade asks for confirmation and targets just that distro', a
   consent = true;
   await click();
   assert.deepEqual(f.requests.filter((r) => r.payload), [{ path: 'api/local-wsl-remote/upgrade-dsh', payload: { distro: 'Ubuntu' } }]);
-  assert.doesNotMatch(f.text(await render()), /upgrade.button/);
+  assert.equal(f.button(await render(), 'upgrade.button').props.disabled, true);
+});
+
+test('legacy WSL requires an upgrade and keeps the same action', async () => {
+  const host = { ...status.distros[0], dsh: '0.2.2', dshUpgrade: { state: 'available', required: true, target: '0.4.0-rc.2' } };
+  const f = load(() => ({ ...status, distros: [host] }));
+  const row = f.React.createElement(f.registered.get('local-wsl-remote-connections'), {});
+  await f.render(row);
+  await f.flush();
+  const tree = await f.render(row);
+  assert.match(f.text(tree), /upgrade.required/);
+  assert.equal(f.button(tree, 'upgrade.button').props.disabled, false);
 });
 
 test('WSL upgrade statuses do not offer another install, even during reconnection', async () => {
-  for (const state of ['installing', 'done', 'manual', 'restart', 'available']) {
+  for (const state of ['installing', 'done', 'manual', 'restart', 'available', 'unknown', 'aligned', 'ahead']) {
     const connected = !['installing', 'available'].includes(state);
     const host = { ...status.distros[0], state: connected ? 'connected' : 'disconnected', dshUpgrade: { state } };
     const f = load(() => ({ ...status, distros: [host] }));
@@ -178,9 +190,9 @@ test('WSL upgrade statuses do not offer another install, even during reconnectio
     await f.render(row);
     await f.flush();
     const tree = await f.render(row);
-    assert.doesNotMatch(f.text(tree), /upgrade.button/);
+    assert.equal(f.button(tree, 'upgrade.button').props.disabled, true);
     const panel = f.all(tree).find((n) => n.props.className === 'lwr-upgrade');
-    if (state === 'available') assert.equal(panel, undefined, 'discard a stale offer when disconnected');
+    if (state === 'available') assert.match(f.text(panel), /upgrade.offline/, 'discard a stale offer when disconnected');
     else assert.ok(f.text(panel).includes(`upgrade.${state}`));
     if (state === 'installing') assert.equal(f.button(tree, 'connect').props.disabled, true);
   }
